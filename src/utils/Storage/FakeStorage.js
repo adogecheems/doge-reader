@@ -1,6 +1,7 @@
 import fs from 'fs';
 
 const ROOT = `${$dataDir}/__kv__`;
+const VALUE_FILE = 'v';
 
 function encode(str) {
     return encodeURIComponent(String(str));
@@ -21,7 +22,10 @@ async function ensureRoot() {
         const ok = await fs.mkdir(ROOT);
 
         if (!ok) {
-            throw new Error('failed to create storage root');
+            const again = await fs.exists(ROOT);
+            if (!again) {
+                throw new Error('failed to create storage root');
+            }
         }
     }
 }
@@ -38,6 +42,13 @@ const storage = {
             throw new Error(`key not found: ${key}`);
         }
 
+        const valuePath = `${keyPath}/${VALUE_FILE}`;
+
+        if (await fs.exists(valuePath)) {
+            return await fs.readFile(valuePath);
+        }
+
+        // 兼容旧格式: 值被存成子目录名
         const dirents = await fs.readdir(keyPath, {
             withFileTypes: true
         });
@@ -60,20 +71,24 @@ const storage = {
 
         const keyPath = getKeyPath(key);
 
-        // 删除旧值
         const exists = await fs.exists(keyPath);
 
         if (exists) {
             await fs.rm(keyPath);
         }
 
-        const finalPath =
-            `${keyPath}/${encode(String(value))}`;
-
-        const ok = await fs.mkdir(finalPath);
+        const ok = await fs.mkdir(keyPath);
 
         if (!ok) {
             throw new Error('setStorage failed');
+        }
+
+        const valuePath = `${keyPath}/${VALUE_FILE}`;
+
+        await fs.writeFile(valuePath, String(value));
+
+        if (!(await fs.exists(valuePath))) {
+            throw new Error('setStorage write failed');
         }
 
         return 0;
